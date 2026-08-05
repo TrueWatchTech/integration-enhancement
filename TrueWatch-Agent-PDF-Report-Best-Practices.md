@@ -47,9 +47,9 @@ task, which belongs in code, has been delegated to the model.
 
 The solution comprises three layers, each with a single responsibility.
 
-### 1. Generator script (presentation)
+### 1. Generator script: the presentation layer
 
-A fixed, validated program reads a structured specification (JSON) and produces the PDF. It
+A fixed, validated program reads a structured JSON specification and produces the PDF. It
 governs the entire appearance of the report. Because the layout is code, the output is
 consistent and correct on every run. The generator requires the `reportlab` library; charts
 additionally require `matplotlib` and `pillow`, and degrade to a table when those libraries
@@ -60,24 +60,24 @@ functions are as follows.
 
 | Function | Responsibility |
 |---|---|
-| `_status_color(v)` | Maps a status value (OK / Warning / Down, and similar) to a color (green / amber / red) for use in the status column. |
-| `_register_font(spec)` | Registers a CJK font only when the specification provides `cjk_font` and the file exists; otherwise retains the default Latin font, preventing a CJK font from being applied to Latin text. |
-| `styles()` | Defines all paragraph styles (headings, body, table header, cells, key figures) in one place, with uniform size, leading, and color. |
-| `section(title, S)` | Renders a section heading (accent bar, title, and rule) and keeps the three elements together across page breaks. |
-| `render_table(block, S)` | Renders a table: a dark header, alternating row shading, automatic status-column coloring, right-aligned numeric columns; reduces the font on wide tables so values such as IP addresses fit on one line; wraps and paginates automatically with a repeating header row. |
-| `render_chart(block)` | Draws a horizontal bar chart with `matplotlib` and returns an image; returns nothing when the charting libraries are unavailable, allowing the caller to fall back to a table. |
-| `cover(spec, S)` | Renders the cover: a title band (title, subtitle, and metadata) and up to four accented key-figure chips. |
-| `on_page(cnv, doc)` | Draws the running header (continuation band) and footer (brand, timestamp, and page number) on each page. |
-| `build(spec_path, out_path)` | Orchestrates the run: read the JSON specification, optionally register a font, create the document template, iterate the blocks in order and dispatch each to its renderer, then build the PDF. |
+| `_status_color(v)` | Maps a status value such as OK, Warning, or Down to the status colors green, amber, or red for use in the status column. |
+| `_register_font(spec)` | Registers a CJK font only when the specification provides `cjk_font` and the file exists; otherwise it retains the default Latin font, which prevents a CJK font from being applied to Latin text. |
+| `styles()` | Defines all paragraph styles for headings, body text, table headers, cells, and key figures in one place, with uniform size, leading, and color. |
+| `section(title, S)` | Renders a section heading composed of an accent bar, a title, and a rule, and keeps the three elements together across page breaks. |
+| `render_table(block, S)` | Renders a table with a dark header, alternating row shading, automatic status-column coloring, and right-aligned numeric columns; it reduces the font on wide tables so values such as IP addresses fit on one line, and it wraps and paginates automatically with a repeating header row. |
+| `render_chart(block)` | Draws a horizontal bar chart with `matplotlib` and returns an image; it returns nothing when the charting libraries are unavailable, allowing the caller to fall back to a table. |
+| `cover(spec, S)` | Renders the cover, comprising a title band with the title, subtitle, and metadata, together with up to four accented key-figure chips. |
+| `on_page(cnv, doc)` | Draws the running header as a continuation band and the footer with the brand, timestamp, and page number on each page. |
+| `build(spec_path, out_path)` | Orchestrates the run: it reads the JSON specification, optionally registers a font, creates the document template, iterates the blocks in order and dispatches each to its renderer, then builds the PDF. |
 | `__main__` | Command-line entry point: `python3 generate_report.py spec.json [output.pdf]`. |
 
 **The resulting effect.** Presentation is fixed entirely in code: colors, fonts, tables,
 charts, and page furniture are determined by the script, and callers supply only JSON data.
-Consequently: every report is consistent and professional; unrendered Markdown, substituted
+Consequently, every report is consistent and professional; unrendered Markdown, substituted
 fonts, and overflow cannot occur; changes in the data never degrade the layout; and a change
 to the visual style is made in this one script, after which all reports update uniformly.
 
-### 2. Report skill (method and guardrails)
+### 2. Report skill: method and guardrails
 
 The report skill is more than an entry point that runs the script. It packages the full set
 of conventions required to produce a dependable report and provides them to the Agent:
@@ -88,17 +88,18 @@ of conventions required to produce a dependable report and provides them to the 
   document as the report; do not render the report with any other document tool.
 - **Data discipline:** populate each field only from real data, and mark a value `n/a` when
   it is unavailable rather than inventing it.
-- **Report specification (JSON schema):** the block types (summary, table, chart, bullets)
-  and fields from which a report is composed.
+- **The JSON report specification:** the block types summary, table, chart, and bullets, and
+  the fields from which a report is composed.
 - **Font rule:** use the default Latin font, and configure a CJK font only when the text
   contains Chinese, Japanese, or Korean characters.
-- **One-time setup:** dependency installation and script deployment (see "Setup").
+- **One-time setup:** dependency installation and script deployment, as described under
+  Setup.
 
 Once the skill is enabled, the Agent follows these conventions automatically when producing
 a report; no special wording is required in the task.
 
-**Example of the skill's core instruction** (illustrating how the method section within the
-skill is written):
+**Example of the skill's core instruction**, illustrating how the method section within the
+skill is written:
 
 ```
 Produce reports ONLY by: (1) gather the data, (2) write a JSON spec that matches the
@@ -117,10 +118,10 @@ only when the report text actually contains Chinese/Japanese/Korean.
   substitute document tool.**
 - Data discipline: **populate only real values; mark unavailable values `n/a`.**
 - The run command and the generator path, together with the **visual-check** step.
-- The **JSON specification schema** (block types and fields).
-- The **font rule:** default Latin font; set `cjk_font` only when the text contains CJK.
+- The **JSON specification schema**, covering block types and fields.
+- The **font rule:** default Latin font, with `cjk_font` set only when the text contains CJK.
 
-### 3. Task prompt (orchestration)
+### 3. Task prompt: orchestration
 
 Because the method and constraints reside in the skill, the task prompt remains concise and
 states only the objective. A phrase such as "produce a PDF report" is sufficient to invoke
@@ -176,10 +177,10 @@ Once the skill is enabled and the host is prepared, every report follows the sam
 ## The report specification
 
 The generator accepts a JSON document composed of ordered *blocks*. All fields are optional
-except `title`. The available block types are `summary` and `text` (a paragraph), `table`
-(columns and rows, with optional status coloring and right-aligned numeric columns), `chart`
-(a horizontal bar chart), and `bullets` (a list). Up to four key figures are displayed as
-`kpis`.
+except `title`. The available block types are as follows. `summary` and `text` render a
+paragraph. `table` renders columns and rows, with optional status coloring and right-aligned
+numeric columns. `chart` renders a horizontal bar chart. `bullets` renders a list. Up to
+four key figures are displayed as `kpis`.
 
 ```json
 {
@@ -222,7 +223,7 @@ understand the rationale for the pipeline's behavior.
 The task prompt should state the objective; the method is supplied by the skill. Layout,
 fonts, tables, and file formats must not be described in the prompt.
 
-**Example 1 (a single report):**
+**Example 1: a single report**
 
 ```
 Analyze the workspace infrastructure and APM health for the last hour,
@@ -232,11 +233,10 @@ then produce a PDF report of the findings.
 The phrase "analyze ... health" invokes the analytical capability that gathers data and
 forms conclusions; "produce a PDF report" invokes the report skill that renders the output.
 
-**Example 2 (an analysis skill combined with the report skill):**
+**Example 2: an analysis skill combined with the report skill**
 
-Assume the Agent has both an analysis or RCA skill enabled (responsible for the
-investigation) and the report skill (responsible for rendering). A single prompt then drives
-the two in sequence:
+Assume the Agent has both an analysis or RCA skill enabled for the investigation and the
+report skill enabled for rendering. A single prompt then drives the two in sequence:
 
 ```
 Investigate the most recent critical incident in this workspace: identify the
@@ -262,15 +262,15 @@ readability.
 ## Quick checklist
 
 - [ ] The report skill is enabled on the Agent.
-- [ ] `reportlab` is installed on the Agent host (with `matplotlib` and `pillow` if charts
-      are required).
+- [ ] `reportlab` is installed on the Agent host, together with `matplotlib` and `pillow` if
+      charts are required.
 - [ ] The generator script is deployed at a fixed, executable path.
 - [ ] The task prompt states the objective only, without layout instructions.
 - [ ] The Agent produces a JSON specification and runs the generator, and does not draw the
       PDF itself.
 - [ ] A visual check of the first page is performed before delivery.
 
-## Appendix A: Complete generator source (`generate_report.py`)
+## Appendix A: Complete source of `generate_report.py`
 
 ```python
 #!/usr/bin/env python3
