@@ -203,9 +203,131 @@ Fourth, check the dashboard query semantics: confirm that the dashboard query co
 
 A targeted technique for app-launch metrics (launch_cold / launch_hot): compare the two. Both are produced by the same mechanism and the same switch, differing only in timing — launch_hot is generated when the app returns to the foreground (RUM is already initialized by then), whereas launch_cold is generated at the first frame of a cold start. If both are missing, troubleshoot via the switch / version / network / query semantics above. If only launch_cold is missing while launch_hot is present, RUM is almost certainly initializing too late and missing the cold-start reporting window — initialize RUM as early as possible, at the very start of `main()`, before other startup logic.
 
-## 7. Appendix: Official Documentation Index
+## 7. Configuration Reference by Type (Beyond the Collection Switches)
 
+Section 3 describes *what data* to collect through the individual collection switches. This section covers the remainder of the SDK's configuration surface, organized by configuration type, with an emphasis on when and why each is used rather than an exhaustive parameter listing. Version requirements are noted where the official documentation specifies them; because such numbers change over time, treat them as accurate as of the documentation revision cited at the top of this guide and confirm against the official changelog.
+
+### 7.1 Base Reporting Configuration (FTMobileFlutter.sdkConfig)
+
+`sdkConfig` establishes where data is reported, how it is tagged, and how it is buffered — concerns that are independent of which data types are collected. Two decisions matter most in practice. The first is the reporting destination, which is an either/or choice: a self-hosted DataKit uses `datakitUrl`, while direct public reporting uses `datawayUrl` together with `cliToken`. The second is environment tagging: `env` (recommended to be a single word such as `prod`, `gray`, or `test`) and `serviceName` determine whether data can later be filtered by environment and service in the console.
+
+Beyond these, three areas are worth knowing for production. Reporting timing is governed by `autoSync`, which defaults to `true`; setting it to `false` requires calling `FTMobileFlutter.flushSyncData()` explicitly, which is useful when reporting should be deferred to a specific moment, for example only over Wi-Fi. For applications that spend long periods offline, the local buffer can be bounded with `enableLimitWithDbSize`, `dbCacheLimit` (default 100 MB), and `dbCacheDiscard` (discard newest, or `discardOldest`), and upload bandwidth can be reduced with `compressIntakeRequests`; these cache-control and compression parameters require SDK 0.5.3-pre.2 or later. Finally, `enableRemoteConfiguration` allows collection settings such as the sampling rate to be adjusted remotely without shipping a new release. Field-level masking (`dataModifier` / `lineDataModifier`) is also configured here and is covered in 7.5.
+
+```dart
+await FTMobileFlutter.sdkConfig(
+  datawayUrl: datawayUrl,
+  cliToken: cliToken,
+  env: 'prod',
+  serviceName: 'mobile-checkout',
+);
+```
+
+### 7.2 Trace Configuration and RUM–APM Linkage (FTTracer)
+
+By default, RUM resources are not linked to backend APM traces: both `enableAutoTrace` and `enableLinkRUMData` default to `false`, so no trace identifier is attached unless linkage is configured explicitly. The scenario this serves is direct — when a resource appears slow or fails in RUM, linkage lets you pivot to the backend trace for that exact request. It is enabled through `FTTracer().setConfig`:
+
+```dart
+await FTTracer().setConfig(
+  enableAutoTrace: true,        // inject a trace header into HTTP requests
+  enableLinkRUMData: true,      // link trace data to RUM (the key switch)
+  traceType: TraceType.ddTrace, // must match the backend APM protocol
+);
+```
+
+Two differences from the Web SDK are worth noting. There is no `allowedTracingOrigins`-style host allowlist; `enableAutoTrace` injects headers globally by overriding `HttpOverrides.global`. When finer control is needed — injecting into only some requests, or coexisting with an existing `HttpOverrides` — subclass `FTHttpOverrides`, or use a custom tracer by calling `FTTracer().getTraceHeader(key, url)` and adding the returned headers to specific requests. Native network requests (Android OkHttp, iOS NSURLSession) are traced separately through `enableNativeAutoTrace`. `traceType` supports ddTrace, zipkinMulti, zipkinSingle, traceparent, skywalking, and jaeger, and must match the protocol used by the backend, otherwise the two sides cannot be correlated. Linkage also presupposes that the resource itself is collected (`enableUserResource`, or `enableNativeUserResource` for native requests) so that the injected trace identifier is recorded on the resource.
+
+### 7.3 Log Configuration (FTLogger)
+
+A common question is why front-end logs are needed when RUM already captures errors and events. The distinction is one of vocabulary: RUM automatically records standardized events — views, resources, actions, errors, and long tasks — that answer "what happened and how fast," but it does not model application-specific semantics. Front-end logs are the developer's own business-level breadcrumbs — entering step three of a checkout, hitting variant B of an experiment, a local cache miss — things RUM has no concept of. Enabling `enableLinkRumData` attaches the current view and session context to each log line, so that from a RUM error one can pivot to the surrounding business logs, aligning the system's view of events with the application's.
+
+```dart
+await FTLogger().logConfig(enableCustomLog: true, enableLinkRumData: true);
+
+FTLogger().logging('checkout step=3 entered', FTLogStatus.info,
+    property: {'order_id': orderId});
+```
+
+A single log entry is capped at 30 KB and is truncated beyond that; the levels are `info`, `warning`, `error`, `critical`, and `ok`; and `sampleRate` can be used to control volume.
+
+### 7.4 Session Replay Privacy Configuration (FTSessionReplayManager)
+
+Section 4 covers the setup of Session Replay; this subsection focuses on its privacy configuration, which is the part most often misjudged. The defaults are deliberately conservative: text and input are masked in full (`maskAll`) and touches are hidden (`hide`), so an out-of-the-box recording shows a redacted screen. Loosening this is a deliberate act, and each of the three dimensions is set independently:
+
+```dart
+await FTSessionReplayManager().setConfig(FTSessionReplayConfig(
+  sampleRate: 1.0,
+  textAndInputPrivacy: FTTextAndInputPrivacyLevel.maskSensitiveInputs, // reveal ordinary text, mask only sensitive inputs
+  imagePrivacy: FTImagePrivacyLevel.maskNone,   // reveal images
+  touchPrivacy: FTTouchPrivacyLevel.show,       // show touch indicators
+));
+```
+
+Conversely, a specific sensitive region can be re-masked locally by wrapping it in `SessionReplayPrivacy`, whose settings apply to its subtree; where overrides nest, the nearest ancestor's configuration wins:
+
+```dart
+SessionReplayPrivacy(
+  textAndInputPrivacyLevel: FTTextAndInputPrivacyLevel.maskAll,
+  imagePrivacyLevel: FTImagePrivacyLevel.maskAll,
+  child: sensitiveWidget,
+);
+```
+
+Session Replay is provided by the separate `ft_session_replay_flutter` package from `ft_mobile_agent_flutter` 0.5.7 onward, and requires an iOS deployment target of 12.0 or later; the exact native dependency versions should be taken from the official changelog.
+
+### 7.5 Data Masking (dataModifier / lineDataModifier)
+
+Some fields carry sensitive information in their own right — a `view_name` containing a user name, a `resource_url` embedding a phone number, or a `device_uuid` one would rather anonymize. Two tools, both configured in `sdkConfig`, address this. `dataModifier` replaces a field's value wherever it appears and is the more performant choice for full-field redaction; `lineDataModifier` replaces a field only within a given data type, for finer control.
+
+```dart
+await FTMobileFlutter.sdkConfig(
+  // ...
+  dataModifier: {'device_uuid': '***'},
+  lineDataModifier: {'view': {'view_name': '***'}},
+);
+```
+
+The effect is a straightforward substitution in the reported data:
+
+| Field | Before | After |
+| --- | --- | --- |
+| device_uuid (dataModifier, global) | A1B2-C3D4-8800 | *** |
+| view_name (lineDataModifier, view only) | OrderDetail/13800138000 | *** |
+
+The replacement callback must not contain complex or high-latency logic, as it runs on the SDK's data-writing path and will degrade throughput. Note the division of labor: this is field-level redaction of reported data, whereas the Session Replay privacy settings in 7.4 are visual masking of the recorded screen; the two are independent and are frequently used together.
+
+### 7.6 Custom Tags and Collection Rules
+
+Business dimensions are attached through `globalContext` — a tenant identifier, a plan tier, an experiment bucket — so that RUM data can be filtered along them:
+
+```dart
+await FTRUMManager().setConfig(
+  androidAppId: androidAppId, iOSAppId: iOSAppId,
+  globalContext: {'df_tenant': tenantId, 'df_plan': 'pro'},
+);
+```
+
+A Flutter-specific limitation applies here: changing `globalContext` at runtime does not take effect immediately. Dynamic values must be persisted locally (for example in `SharedPreferences`) and read back on the next launch — Flutter has no runtime append API, unlike the Android, iOS, and React Native SDKs. Tag keys should carry a project prefix (such as `df_`) and must not collide with the SDK's own keys or with the static tags set at initialization, which take precedence.
+
+Two further rules shape what is collected. View names, when collected automatically, default to route information; they can be made readable through any of three interchangeable mechanisms — the key in `MaterialApp.routes`, the class name resolved by `FTMaterialPageRoute`, or `RouteSettings.name` — all of which require `FTRouteObserver()` to be registered in `navigatorObservers`. Noise can be filtered out as well: pages through `FTRouteObserver(routeFilter: ...)` or `FTDialogRouteFilterObserver` (auto-collection filtering requires SDK 0.5.0-pre.1 or later), and unwanted requests such as telemetry or heartbeats through the `isInTakeUrl` callback on `setConfig`:
+
+```dart
+await FTRUMManager().setConfig(
+  androidAppId: androidAppId, iOSAppId: iOSAppId,
+  isInTakeUrl: (url) => url.startsWith('https://noise.api'),
+);
+```
+
+App launch performance and the native build plugin are covered in Sections 3.7 and 5 and are not repeated here; note only that the official documentation now explicitly requires the custom Application to extend `android.app.Application` (rather than `FlutterApplication`) on Flutter 3.29.0 and later, consistent with 3.7.
+
+## 8. Appendix: Official Documentation Index
+
+- SDK initialization: `real-user-monitoring/flutter/config-sdk/`
 - RUM configuration: `real-user-monitoring/flutter/config-rum/`
+- Log configuration: `real-user-monitoring/flutter/config-log/`
+- Trace configuration: `real-user-monitoring/flutter/config-trace/`
+- Custom tags: `real-user-monitoring/flutter/app-custom-global-context/`
+- Custom collection rules: `real-user-monitoring/flutter/app-custom-track-rules/`
+- Data masking: `real-user-monitoring/flutter/app-data-masking/`
 - Data collection fields: `real-user-monitoring/flutter/app-data-collection/`
 - Application access: `real-user-monitoring/flutter/app-access/`
 - Session Replay: `real-user-monitoring/session-replay/mobile/flutter/`
