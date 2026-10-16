@@ -1,4 +1,4 @@
-# Deploying TrueWatch DataKit on GKE Autopilot
+【out of date-**DISCARDED**】# Deploying TrueWatch DataKit on GKE Autopilot
 
 This guide covers deploying TrueWatch DataKit on a Google Kubernetes Engine (GKE) Autopilot cluster: prerequisites, installation, verification, and troubleshooting. Official reference: https://docs.truewatch.com/datakit/gcp-gke-autopilot/
 
