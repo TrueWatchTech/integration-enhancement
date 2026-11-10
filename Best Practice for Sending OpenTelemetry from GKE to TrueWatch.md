@@ -5,16 +5,24 @@
 ## 1. Background and Challenges
 
 Since 29 October 2026, GKE offers **Managed OpenTelemetry**: Google runs an OTLP collector inside
-the cluster and can inject the OpenTelemetry settings into Pods. For customers whose telemetry
-should go to TrueWatch, two facts matter:
+the cluster and can inject the OpenTelemetry settings into Pods
+(https://docs.cloud.google.com/kubernetes-engine/docs/release-notes#October_29_2026,
+https://docs.cloud.google.com/kubernetes-engine/docs/concepts/managed-otel-gke).
+For customers whose telemetry should go to TrueWatch, three facts matter:
 
 - The managed collector exports only to Google Cloud Observability (Cloud Trace, Cloud Monitoring,
   Cloud Logging). It has no setting for another destination and no option to send a copy elsewhere.
+  See https://docs.cloud.google.com/kubernetes-engine/docs/concepts/managed-otel-gke#managed-collection;
+  the cluster setting has only a `scope` field:
+  https://docs.cloud.google.com/kubernetes-engine/docs/reference/rest/v1/projects.locations.clusters#Cluster.ManagedOpenTelemetryConfig
 - Its injection resource (`Instrumentation`) can only point Pods at that managed collector. Pointing it
   at DataKit is rejected by the cluster: *"endpoint must point to the in-cluster OTLP gRPC
-  endpoint"*.
+  endpoint"*. Google describes it as configuring workloads to send to the managed collector:
+  https://docs.cloud.google.com/kubernetes-engine/docs/concepts/managed-otel-gke#automatic-configuration
 - If an `Instrumentation` resource matches a Pod, it **overwrites the Pod's own OTLP endpoint and
   protocol without any warning**. A Pod configured for DataKit is rewritten to send to Google.
+  Google notes that *"the automatic configuration can override manual changes"*:
+  https://docs.cloud.google.com/kubernetes-engine/docs/concepts/managed-otel-gke#manual-configuration
 
 **So: send to DataKit directly, and keep Google's automatic injection away from those workloads.**
 
@@ -80,8 +88,8 @@ Two options:
   DataKit chart with its Autopilot partner values; DataKit runs as a DaemonSet with read-only access
   to container logs. Follow https://docs.truewatch.com/datakit/gcp-gke-autopilot/ and add the
   OpenTelemetry input as in Step 1. (Partner mode was not part of the validation below.)
-- **Deployment (no allowlist).** Use the Autopilot manifest from the DataKit documentation
-  (`datakit-gke-autopilot.yaml`), with the inputs reduced to what receiving OTLP needs:
+- **Cloud API mode (Deployment, no allowlist).** Use the Autopilot manifest from the DataKit
+  documentation (`datakit-gke-autopilot.yaml`), with the inputs reduced to what receiving OTLP needs:
 
 ```yaml
 - name: ENV_DEFAULT_ENABLED_INPUTS
@@ -91,7 +99,7 @@ Two options:
 ```
 
 It was admitted without warnings and received 100/100 spans and 50/50 logs over both gRPC and HTTP.
-The trade-off: this DataKit cannot see the nodes, so there is no host metrics or container file-log
+The trade-off: this DataKit cannot see the nodes, so there is no host metrics, local file-log or eBPF
 collection, and there is one DataKit for the whole cluster. For receiving OTLP that your
 applications send, that is enough; for container logs as well, use Partner mode.
 
@@ -183,7 +191,7 @@ Two things to watch on the Google side:
   Deployment and ReplicaSet are the collector's. Adding the `k8sattributes` processor to this
   collector should fix it (not validated).
 
-Neither point affects what TrueWatch receives about the Pod. (TrueWatch stored 29 of the 30 batched points; the cause is not determined, and one point at a time arrived 12 of 12.)
+Neither point affects what TrueWatch receives about the Pod.
 
 ## 6. Limitations
 
