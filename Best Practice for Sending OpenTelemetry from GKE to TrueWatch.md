@@ -101,7 +101,10 @@ Two options:
 It was admitted without warnings and received 100/100 spans and 50/50 logs over both gRPC and HTTP.
 The trade-off: this DataKit cannot see the nodes, so there is no host metrics, local file-log or eBPF
 collection, and there is one DataKit for the whole cluster. For receiving OTLP that your
-applications send, that is enough; for container logs as well, use Partner mode.
+applications send, that is enough. Cloud API mode can also collect container logs, through Cloud
+Logging; that needs the GCP permissions and Workload Identity described in
+https://docs.truewatch.com/datakit/gcp-gke-autopilot/#cloud-api (not part of the validation below).
+To read container logs directly on each node instead, use Partner mode.
 
 ### Step 2: point your applications at DataKit
 
