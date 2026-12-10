@@ -8,8 +8,7 @@ Oracle advocates a time-centric analysis method: first establish where the datab
 
 Using an Oracle database deployed on Oracle Cloud Infrastructure (OCI) as an example, this article walks through nine typical scenarios that demonstrate the analysis method, covering issues such as CPU saturation, application-side resource bottlenecks, row lock blocking, and inefficient execution plans. These scenarios are examples only. The metrics, active sessions, SQL, and logs collected by TrueWatch can all be queried flexibly with DQL, and the dashboards, monitors, and collection items can all be extended to meet a team's business needs.
 
-![Image placeholder: dashboard-overview.png](images/dashboard-overview.png)
-
+![Image placeholder: dashboard-overview.png](images/dashboard-overview.png)<br>
 *Figure 1. Oracle database observability dashboard in TrueWatch*
 
 ---
@@ -85,8 +84,7 @@ In addition, TrueWatch is billed by workspace and data volume, not by the number
 
 ### 2.3 Overall Architecture
 
-![Image placeholder: architecture.png](images/architecture.png)
-
+![Image placeholder: architecture.png](images/architecture.png)<br>
 *Figure 2. Collection architecture*
 
 | Pipeline | Collection Method | Data Written to TrueWatch |
@@ -116,8 +114,7 @@ In addition, TrueWatch is billed by workspace and data volume, not by the number
 - **Databases page**: This is the built-in Infrastructure › Databases page, which provides drill-down analysis for a single database ([Database Explorer](https://docs.truewatch.com/infrastructure/database-explorer/)). The instance details page contains tabs such as Overview, Queries, Sessions, Metrics, and Logs. The Sessions tab shows session details and blocking relationships by snapshot, and the Queries tab shows SQL performance trends and sampled records, and provides optimization suggestions through TOBY AI ([TOBY AI](https://docs.truewatch.com/ai/)). In addition, the Databases module provides a standalone [Query Analysis](https://docs.truewatch.com/infrastructure/database-query-analysis/) entry for analyzing SQL across instances, and its details side panel includes the execution plan.
 - **Monitors**: The query behind any chart can be configured as a monitor, and combined with alert policies to notify the relevant personnel ([Monitors](https://docs.truewatch.com/monitoring/monitor/)).
 
-![Image placeholder: databases-overview.png](images/databases-overview.png)
-
+![Image placeholder: databases-overview.png](images/databases-overview.png)<br>
 *Figure 3. Databases page*
 
 ### 2.5 Collection Matrix
@@ -187,12 +184,12 @@ All nine scenarios below were reproduced in the demo environment with a simulate
 - **Diagnosis**: The number of active sessions rises from the normal 1–2 to more than 30. The vast majority of them are in Scheduler class waits (`resmgr:cpu quantum`, that is, waiting for CPU scheduling), and only a few are actually executing on a CPU. DB Time is significantly higher than DB CPU, and the difference between the two is the time spent queuing. Database CPU utilization stays at around 90%.
 - **Recommended Actions**: CPU utilization has an upper limit of 100%, while the number of queued sessions has no upper limit, so CPU utilization alone cannot measure the degree of saturation. It must be assessed together with AAS and wait classes. Possible remedies include limiting concurrency or peak shaving, optimizing high-frequency SQL to reduce CPU consumption, adjusting the Resource Manager plan, and adding CPU capacity.
 
-![Image placeholder: c1-wait-class.png](images/c1-wait-class.png)
-
+![Image placeholder: c1-wait-class.png](images/c1-wait-class.png)<br>
 *Figure 4. Wait class distribution under CPU saturation*
 
-![Image placeholder: c1-dbtime-vs-dbcpu.png](images/c1-dbtime-vs-dbcpu.png)
+&nbsp;
 
+![Image placeholder: c1-dbtime-vs-dbcpu.png](images/c1-dbtime-vs-dbcpu.png)<br>
 *Figure 5. DB Time and DB CPU*
 
 ### 3.2 Cross-Layer Identification of Application-Side Resource Bottlenecks
@@ -204,12 +201,12 @@ All nine scenarios below were reproduced in the demo environment with a simulate
 - **Diagnosis**: In Section B, CPU, memory, system load, and disk writes rise together, and memory allocation stalls may occur. During the same period, database CPU, AAS, and DB Time in Section D all fall, while the number of connections stays unchanged. This indicates that the connections still exist but the request volume has dropped markedly.
 - **Recommended Actions**: Focus the investigation on the processes, memory, and disk usage of the application host, instead of tuning the database.
 
-![Image placeholder: c7-app-host-section.png](images/c7-app-host-section.png)
-
+![Image placeholder: c7-app-host-section.png](images/c7-app-host-section.png)<br>
 *Figure 6. Application host resources*
 
-![Image placeholder: c7-database-load-section.png](images/c7-database-load-section.png)
+&nbsp;
 
+![Image placeholder: c7-database-load-section.png](images/c7-database-load-section.png)<br>
 *Figure 7. Database load during the same period*
 
 ### 3.3 Row Lock Blocking and Locating the Blocker
@@ -221,16 +218,17 @@ All nine scenarios below were reproduced in the demo environment with a simulate
 - **Diagnosis**: In Section G, the number of blocked sessions (blocked) and the number of blocker sessions (blocking) appear together and remain stable, for example 3 and 1 respectively. In the wait class chart, the Application layer thickens markedly, corresponding to sessions waiting for row locks. The red Idle (Blocker) layer corresponds to the blocker itself. It is idle, which means the session holding the lock is not doing anything. A common cause is that the application did not commit the transaction promptly after acquiring the lock. In the Sessions tab, narrow the time range to the period in which the blocking occurred and turn on "Show Blocking Connections Only" to view the blocker (Root blocker) together with the SQL and wait time of each waiting session.
 - **Recommended Actions**: Ask the application that owns the blocker session to commit or roll back the transaction, and terminate the session if necessary. For long-term governance, review the transaction boundaries of the application, and avoid time-consuming operations or waiting for external input while holding locks.
 
-![Image placeholder: c8-blocking-sessions.png](images/c8-blocking-sessions.png)
-
+![Image placeholder: c8-blocking-sessions.png](images/c8-blocking-sessions.png)<br>
 *Figure 8. Blocking sessions*
 
-![Image placeholder: c8-blocking-snapshot.png](images/c8-blocking-snapshot.png)
+&nbsp;
 
+![Image placeholder: c8-blocking-snapshot.png](images/c8-blocking-snapshot.png)<br>
 *Figure 9. Blocking snapshot: one blocker and three waiting sessions*
 
-![Image placeholder: c8-wait-class-idle-blocker.png](images/c8-wait-class-idle-blocker.png)
+&nbsp;
 
+![Image placeholder: c8-wait-class-idle-blocker.png](images/c8-wait-class-idle-blocker.png)<br>
 *Figure 10. The blocker in the wait class chart (Idle (Blocker))*
 
 ### 3.4 SQL Performance Degradation Caused by an Inefficient Execution Plan
@@ -242,16 +240,17 @@ All nine scenarios below were reproduced in the demo environment with a simulate
 - **Diagnosis**: In Top SQL, the average elapsed time of this statement reaches the level of seconds, and a single execution performs more than a hundred thousand logical reads. The logical reads curve rises markedly while physical reads stay close to zero, which means the data is entirely cached in memory and the main cost is CPU consumption. The execution plan shows a nested loops join (NESTED LOOPS) in which the inner table is accessed by a full table scan. In other words, every time the outer (driving) table returns a row, the inner table is scanned in full.
 - **Recommended Actions**: Rewrite the join condition, or create a suitable index for the filter condition. Alternatively, on the Queries tab in the instance details on the Databases page, use TOBY AI to obtain optimization suggestions.
 
-![Image placeholder: c3-top-sql.png](images/c3-top-sql.png)
-
+![Image placeholder: c3-top-sql.png](images/c3-top-sql.png)<br>
 *Figure 11. Top SQL*
 
-![Image placeholder: c3-execution-plan.png](images/c3-execution-plan.png)
+&nbsp;
 
+![Image placeholder: c3-execution-plan.png](images/c3-execution-plan.png)<br>
 *Figure 12. Execution plan*
 
-![Image placeholder: c3-logical-reads.png](images/c3-logical-reads.png)
+&nbsp;
 
+![Image placeholder: c3-logical-reads.png](images/c3-logical-reads.png)<br>
 *Figure 13. Logical and physical reads*
 
 ### 3.5 Hard Parse Surge Caused by Not Using Bind Variables
@@ -263,12 +262,12 @@ All nine scenarios below were reproduced in the demo environment with a simulate
 - **Diagnosis**: The hard parse count rises from close to zero to several hundred per second, and the sleeps of the `shared pool` latch increase significantly while other latches remain largely unchanged. The Oracle documentation states that more than 100 hard parses per second is a very high level and is usually accompanied by shared pool and library cache latch contention ([Instance Tuning Using Performance Views](https://docs.oracle.com/en/database/oracle/oracle-database/26/tgdba/instance-tuning-using-performance-views.html)).
 - **Recommended Actions**: Switch to bind variables in the application. The Query Analysis entry of the Databases module groups similar SQL that differs only in literals into the same template, which helps trace the source of the problem statements.
 
-![Image placeholder: c2-hard-parses.png](images/c2-hard-parses.png)
-
+![Image placeholder: c2-hard-parses.png](images/c2-hard-parses.png)<br>
 *Figure 14. Executions and hard parses*
 
-![Image placeholder: c2-latch-sleeps.png](images/c2-latch-sleeps.png)
+&nbsp;
 
+![Image placeholder: c2-latch-sleeps.png](images/c2-latch-sleeps.png)<br>
 *Figure 15. Latch contention*
 
 ### 3.6 Distinguishing the Load Profiles of Bulk Writes and High-Frequency Commits
@@ -280,16 +279,17 @@ All nine scenarios below were reproduced in the demo environment with a simulate
 - **Diagnosis**: During the bulk write, redo generation jumps to tens of MB per second and the OCI block change count rises sharply in step, while the commit count remains essentially unchanged. During the row-by-row commits, the commit count jumps from about ten per second to more than two hundred, and a sustained Commit layer (`log file sync`) appears in the wait class chart.
 - **Recommended Actions**: Schedule bulk write jobs for off-peak business hours and watch redo and archive space usage. Change row-by-row commits to commit once every N rows. The Oracle documentation likewise recommends batched commits when `log file sync` has a high wait count and a short wait time per wait ([Instance Tuning Using Performance Views](https://docs.oracle.com/en/database/oracle/oracle-database/26/tgdba/instance-tuning-using-performance-views.html)).
 
-![Image placeholder: c4-redo.png](images/c4-redo.png)
-
+![Image placeholder: c4-redo.png](images/c4-redo.png)<br>
 *Figure 16. Redo generation*
 
-![Image placeholder: c4-block-changes.png](images/c4-block-changes.png)
+&nbsp;
 
+![Image placeholder: c4-block-changes.png](images/c4-block-changes.png)<br>
 *Figure 17. OCI block change count*
 
-![Image placeholder: c45-commits.png](images/c45-commits.png)
+&nbsp;
 
+![Image placeholder: c45-commits.png](images/c45-commits.png)<br>
 *Figure 18. Commit count: bulk writes, row-by-row commits, and the business peak*
 
 ### 3.7 Connection Leaks and Session Limit Risk
@@ -301,12 +301,12 @@ All nine scenarios below were reproduced in the demo environment with a simulate
 - **Diagnosis**: The session count of the PDB grows linearly, and the session limit usage rises accordingly. After the application restarts or the connection pool reclaims connections, the session count drops abruptly. OCI Current Logons follows the same trend, with a delay of only a few minutes.
 - **Recommended Actions**: Check the connection pool configuration and the connection release logic of the application, and configure a monitor on session limit usage to give early warning.
 
-![Image placeholder: c6-sessions.png](images/c6-sessions.png)
-
+![Image placeholder: c6-sessions.png](images/c6-sessions.png)<br>
 *Figure 19. Session count*
 
-![Image placeholder: c6-session-limit.png](images/c6-session-limit.png)
+&nbsp;
 
+![Image placeholder: c6-session-limit.png](images/c6-session-limit.png)<br>
 *Figure 20. Session limit usage*
 
 ### 3.8 Identifying Abnormal Logins with Unified Auditing
@@ -318,8 +318,7 @@ All nine scenarios below were reproduced in the demo environment with a simulate
 - **Diagnosis**: Among the sporadic routine audit events, a distinct `LOGON` / `FAILED` bar appears. The data in this chart comes from a DataKit custom query with a 5-minute statistics interval, so a bar can appear at most one interval later than the event that caused it.
 - **Recommended Actions**: Trace the source using the client information in the audit records, and configure a monitor on the number of failed logins.
 
-![Image placeholder: c9-audit-events.png](images/c9-audit-events.png)
-
+![Image placeholder: c9-audit-events.png](images/c9-audit-events.png)<br>
 *Figure 21. Unified Auditing events*
 
 ### 3.9 Storage Capacity Growth Trend Analysis
@@ -331,8 +330,7 @@ All nine scenarios below were reproduced in the demo environment with a simulate
 - **Diagnosis**: Tablespace usage keeps rising, and the remaining time available can be estimated from the slope of the growth.
 - **Recommended Actions**: Expand capacity in advance, or archive and clean up historical data, and configure a monitor on usage.
 
-![Image placeholder: c10-capacity.png](images/c10-capacity.png)
-
+![Image placeholder: c10-capacity.png](images/c10-capacity.png)<br>
 *Figure 22. Tablespace and recovery area*
 
 ### 3.10 Combined Analysis: Two Causes of Slow SQL
@@ -344,8 +342,7 @@ E "Slow SQL (Average Execution Above 1 Second)" lists SQL statements whose avera
 
 The slow SQL list is suited to finding statements that are persistently slow. Statements that run very frequently and become slow only for a short time are better identified with active sessions and wait classes, as in the scenario described in Section 3.1.
 
-![Image placeholder: slow-sql-table.png](images/slow-sql-table.png)
-
+![Image placeholder: slow-sql-table.png](images/slow-sql-table.png)<br>
 *Figure 23. Slow SQL list*
 
 ---
