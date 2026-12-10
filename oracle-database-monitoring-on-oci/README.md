@@ -388,8 +388,8 @@ The nine scenarios in this article are examples only. TrueWatch data can be quer
 
 This directory provides the following files for reference and reuse:
 
-- `assets/oci_collector.py`: A script that collects OCI resources and metrics in Automata.
-- `assets/oracle-oci-dashboard.json`: The dashboard used in this article.
+- [`assets/oci_collector.py`](assets/oci_collector.py): A script that collects OCI resources and metrics in Automata.
+- [`assets/oracle-oci-dashboard.json`](assets/oracle-oci-dashboard.json): The dashboard used in this article.
 
 The files above are reference implementations provided "as is". Before use, evaluate and test them in your own environment, and adjust the configuration to your actual situation.
 
