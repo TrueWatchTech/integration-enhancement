@@ -24,7 +24,7 @@ Before starting the configuration, collect the following environment information
 | The base image of the application (such as `node:22-slim` or `node:22-alpine`) | Confirm the compatibility of dd-trace and its Profiling component with the image |
 | The existing value of `NODE_OPTIONS` in the image or Deployment | Merge the startup options to avoid overriding each other |
 | How the application is deployed (Helm Chart or Deployment manifest); for a Helm deployment, whether the Chart supports custom environment variables and Pod annotations | Confirm where to make the changes in Section 7 and Section 8 |
-| Whether the service is currently injected automatically by the OpenTelemetry Operator | Determine whether Section 8 is required |
+| Whether the service is currently injected automatically by the OpenTelemetry Operator, and if so, whether the injection annotation is set on the Pod template of the Deployment or on the namespace | Determine whether Section 8 is required and which handling applies |
 
 When using the DataKit Operator method in Appendix A, also confirm the environment information listed in A.1. When using the method in Appendix B, also confirm the environment information listed in B.2.
 
@@ -41,6 +41,7 @@ kubectl -n "$APP_NS" exec deploy/"$APP_DEPLOY" -- \
   sh -c 'echo "NODE_OPTIONS=$NODE_OPTIONS"; cat /etc/os-release'
 kubectl -n "$APP_NS" get deploy "$APP_DEPLOY" \
   -o jsonpath='{.spec.template.metadata.annotations}{"\n"}'
+kubectl get namespace "$APP_NS" -o jsonpath='{.metadata.annotations}{"\n"}'
 ```
 
 ## 2. Verified Environment and Scope
@@ -261,21 +262,30 @@ After integration, two types of spans, `web.request` and `next.request`, appear 
 
 ## 8. Check for Existing Automatic Injection Before Startup
 
-Some clusters use the OpenTelemetry Operator to inject OpenTelemetry into applications automatically. Before deploying an application integrated with dd-trace, check whether the service has this kind of injection. If it does not, skip this step.
+Some clusters use the OpenTelemetry Operator to inject OpenTelemetry into applications automatically. Before deploying an application integrated with dd-trace, check whether the service has this kind of injection, so that two sets of instrumentation, OpenTelemetry and dd-trace, do not run in the same process.
 
-Check the Pod template annotations of the Deployment of the service. Before running the command, change the first two lines to the actual values:
+The OpenTelemetry Operator injection annotation `instrumentation.opentelemetry.io/inject-nodejs` can be set either on the Pod template of a Deployment or on a namespace. When it is set on a namespace, all Pods in that namespace are injected. Therefore, check both locations. Before running the commands, change the first two lines to the actual values:
 
 ```bash
 APP_NS="your-namespace"
 APP_DEPLOY="your-deployment"
 
+kubectl get namespace "$APP_NS" -o jsonpath='{.metadata.annotations}{"\n"}'
 kubectl -n "$APP_NS" get deploy "$APP_DEPLOY" \
   -o jsonpath='{.spec.template.metadata.annotations}{"\n"}'
 ```
 
-If the output does not contain `instrumentation.opentelemetry.io/inject-nodejs`, OpenTelemetry injection is not enabled for the service through a Deployment annotation, and you can proceed directly to Section 9.
+Handle the result as follows:
 
-If the output contains this annotation, remove it from the Pod template of the Deployment so that two sets of instrumentation, OpenTelemetry and dd-trace, do not run in the same process:
+| Check result | Handling |
+|---|---|
+| Neither location has the annotation | OpenTelemetry injection is not enabled for the service through an annotation. Skip this section and proceed to Section 9 |
+| Only the Pod template has the annotation | Remove the annotation as described in 8.1 |
+| The namespace has the annotation (whether or not the Pod template also has it) | Explicitly disable injection on the Pod template as described in 8.2 |
+
+### 8.1 Annotation Set on the Pod Template
+
+Remove the annotation from the Pod template of the Deployment of the service:
 
 ```yaml
 spec:
@@ -285,9 +295,33 @@ spec:
         instrumentation.opentelemetry.io/inject-nodejs: "true"   # Remove this line
 ```
 
-If the application is deployed through a Helm Chart, the annotation usually comes from the Pod annotation configuration in the Chart values (common key names include `podAnnotations`). Remove it in the values or in the Chart template, rather than modifying the Deployment in the cluster directly.
+### 8.2 Annotation Set on the Namespace
 
-Removing the annotation and changing the environment variables in Section 7 can be done in the same change. Modifying the Pod template triggers a rolling update of the Deployment, and newly created Pods are no longer injected with OpenTelemetry.
+Do not remove the annotation from the namespace. Otherwise, other services in the same namespace that still use OpenTelemetry also stop being injected. Instead, explicitly set the annotation to `"false"` only on the Pod template of the Deployment that switches to dd-trace. If the Pod template already has this annotation, change its value to `"false"`:
+
+```yaml
+spec:
+  template:
+    metadata:
+      annotations:
+        instrumentation.opentelemetry.io/inject-nodejs: "false"
+```
+
+### 8.3 Apply the Change
+
+If the application is deployed through a Helm Chart, the Pod annotations usually come from the Pod annotation configuration in the Chart values (common key names include `podAnnotations`). Make the change in the values or in the Chart template, rather than modifying the Deployment in the cluster directly.
+
+The OpenTelemetry Operator injects only when a Pod is created, so the Pods must be recreated after the annotation is changed. Modifying the Pod template triggers a rolling update of the Deployment, which recreates the Pods automatically. The changes in this section can be made in the same change as the environment variable changes in Section 7, and deployed in Section 9. If the Pods are not recreated after deployment, recreate them manually. Before running the commands, change the first two lines to the actual values:
+
+```bash
+APP_NS="your-namespace"
+APP_DEPLOY="your-deployment"
+
+kubectl -n "$APP_NS" rollout restart deployment/"$APP_DEPLOY"
+kubectl -n "$APP_NS" rollout status deployment/"$APP_DEPLOY"
+```
+
+Whether injection has stopped is determined by the checks in Section 9.
 
 ## 9. Deploy and Check Application Startup
 
@@ -325,7 +359,29 @@ kubectl -n "$APP_NS" get pod -l app="$APP_DEPLOY" \
   -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{range .spec.containers[*].env[*]}{"  "}{.name}={.value}{"\n"}{end}{end}'
 ```
 
-Expected result: The environment variables of each Pod contain `NODE_OPTIONS=--require dd-trace/init` and the `DD_` variables. For a service that went through Section 8, `NODE_OPTIONS` must also no longer contain the load path of OpenTelemetry automatic instrumentation, and there must be no variables starting with `OTEL_`. Adjust the `app` label in the command to the Pod label actually used by the Deployment.
+Expected result: The environment variables of each Pod contain `NODE_OPTIONS=--require dd-trace/init` and the `DD_` variables. Adjust the `app` label in the command to the Pod label actually used by the Deployment.
+
+For a service that went through Section 8, also confirm that OpenTelemetry injection has stopped. Before running the commands, change the first three lines to the actual values. `APP_CONTAINER` is the name of the application container:
+
+```bash
+APP_NS="your-namespace"
+APP_DEPLOY="your-deployment"
+APP_CONTAINER="your-container"
+
+kubectl -n "$APP_NS" get pods -l app="$APP_DEPLOY" \
+  -o custom-columns='POD:.metadata.name,INIT:.spec.initContainers[*].name'
+kubectl -n "$APP_NS" exec deploy/"$APP_DEPLOY" -c "$APP_CONTAINER" -- \
+  sh -c 'echo "NODE_OPTIONS=$NODE_OPTIONS"'
+```
+
+Expected results:
+
+- In the `INIT` column of the first command, there is no init container whose name starts with `opentelemetry-auto-instrumentation`. The OpenTelemetry Operator adds this init container when it injects, and its name may be `opentelemetry-auto-instrumentation` or `opentelemetry-auto-instrumentation-nodejs`. The absence of this init container is the primary evidence that injection has stopped.
+- The `NODE_OPTIONS` output by the second command contains `--require dd-trace/init` and the original options of the application, but does not contain the `/otel-auto-instrumentation` path.
+
+If the init container or the path is still present, injection is still taking place. Check the annotation settings in Section 8 again, and confirm that the Pods have been recreated.
+
+The presence of environment variables starting with `OTEL_` in the container is not a valid criterion. If the application sets variables such as `OTEL_SERVICE_NAME` in its Deployment, these variables remain even after injection has stopped. Because the OpenTelemetry SDK is not loaded, they have no effect.
 
 ## 10. Verify in TrueWatch
 
@@ -757,7 +813,7 @@ kubectl -n "$APP_NS" exec deploy/"$APP_DEPLOY" -- \
 
 Expected result: The output is `6.27.0`.
 
-After confirmation, verify traces, Profiling, and Code Hotspots in TrueWatch according to Section 10 of the main text. When running the check commands in Section 9 of the main text, the expected value of `NODE_OPTIONS` is `--require /dd-trace-lib/node_modules/dd-trace/init`.
+After confirmation, verify traces, Profiling, and Code Hotspots in TrueWatch according to Section 10 of the main text. When running the check commands in Section 9 of the main text, `NODE_OPTIONS` should contain `--require /dd-trace-lib/node_modules/dd-trace/init`.
 
 ### B.5 Troubleshooting Common Problems
 
